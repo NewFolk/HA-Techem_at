@@ -132,3 +132,38 @@ async def test_archive_import_monthly_recorder(recorder_mock, hass):
         {"change"},
     )
     assert [point["change"] for point in query[sid]] == [30, 30, 15]
+
+
+async def test_manual_archive_coverage(monkeypatch, hass):
+    """Report gaps and reuse confirmed readings without fetching them again."""
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock, patch
+
+    from custom_components.techem.history import TechemHistory, statistic_id
+
+    assert statistic_id("unit", "M").startswith("techem_at:")
+    meter = SimpleNamespace(measurement_unit="Einh", device_name="Heat")
+    data = SimpleNamespace(meters={"M": meter})
+    runtime = SimpleNamespace(coordinator=SimpleNamespace(data=data))
+    entry = SimpleNamespace(
+        entry_id="test", data={"unit_id": "unit"}, runtime_data=runtime
+    )
+    history = TechemHistory(hass, entry)
+    state = {
+        "snapshots": {
+            "2025-11-01": {"M": {"unit": "Einh", "value": 20}},
+            "2025-12-01": {"M": {"unit": "Einh", "value": 35}},
+        },
+    }
+    monkeypatch.setattr(
+        "custom_components.techem.history.async_add_external_statistics",
+        lambda *_: None,
+    )
+    with patch.object(history.store, "async_load", AsyncMock(return_value=state)):
+        result = await history.async_import(date(2025, 11, 1), date(2025, 11, 1))
+    assert result == {
+        "months": {"2025-11": {"confirmed": 1, "missing_meters": []}},
+        "attempted_dates": [],
+    }
+    assert history.latest["M"][0] == 15
+    assert history.latest["M"][1]["period"] == "2025-11"

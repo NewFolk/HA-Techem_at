@@ -7,3 +7,24 @@ refresh:
       description: Optional Techem config entry to refresh.
       selector:
         text:
+import_history:
+  name: Import calendar history
+  description: Fetch missing readings and report coverage for up to three closed months.
+  fields:
+    from_month:
+      name: First month
+      description: First day of the first calendar month.
+      required: true
+      selector:
+        date:
+    to_month:
+      name: Last month
+      description: First day of the last calendar month (inclusive).
+      required: true
+      selector:
+        date:
+    entry_id:
+      name: Config entry ID
+      description: Required only if more than one Techem entry is loaded.
+      selector:
+        text:

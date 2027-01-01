@@ -5,10 +5,12 @@ from __future__ import annotations
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import slugify
 
+from .calendar import UNITS
 from .const import CONF_UNIT_ID, DOMAIN
 from .data import TechemConfigEntry
 from .models import TechemMeter
@@ -27,11 +29,13 @@ async def async_setup_entry(
     @callback
     def async_add_missing_entities() -> None:
         new_entities = []
-        for device_id in coordinator.data.meters:
+        for device_id, meter in coordinator.data.meters.items():
             if device_id in known_device_ids:
                 continue
             known_device_ids.add(device_id)
             new_entities.append(TechemMeterSensor(entry, device_id))
+            if entry.runtime_data.history and meter.measurement_unit in UNITS:
+                new_entities.append(TechemClosedMonthSensor(entry, device_id))
 
         if new_entities:
             async_add_entities(new_entities)
@@ -112,3 +116,37 @@ class TechemMeterSensor(CoordinatorEntity, SensorEntity):
 
         meter = self.meter
         return meter.extra_state_attributes if meter else None
+
+
+class TechemClosedMonthSensor(TechemMeterSensor):
+    """Show the most recent verified month without recording a duplicate series."""
+
+    _attr_icon = "mdi:calendar-check"
+    _attr_has_entity_name = True
+
+    def __init__(self, entry: TechemConfigEntry, device_id: str) -> None:
+        super().__init__(entry, device_id)
+        self._history = entry.runtime_data.history
+        self._attr_unique_id += ":last_closed_month"
+        self._attr_name = "Last closed month"
+        self.entity_id = self.entity_id.removesuffix("_reading") + "_last_closed_month"
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        self.async_on_remove(
+            async_dispatcher_connect(
+                self.hass, self._history.signal, self.async_write_ha_state
+            )
+        )
+
+    @property
+    def available(self) -> bool:
+        return self._device_id.upper() in self._history.latest
+
+    @property
+    def native_value(self) -> float | None:
+        return self._history.latest.get(self._device_id.upper(), (None, {}))[0]
+
+    @property
+    def extra_state_attributes(self) -> dict:
+        return self._history.latest.get(self._device_id.upper(), (None, {}))[1]

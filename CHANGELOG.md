@@ -2,6 +2,12 @@
 
 All notable changes to this project should be documented in this file.
 
+## [0.3.0] - 2027-01-01
+
+- Use the `techem_at:` namespace for calendar statistics while preserving existing sensors.
+- Show the last closed month on each supported meter and offer a bounded archive import action.
+- Update setup instructions for Home Assistant Marketplace.
+
 ## [0.2.0] - 2027-01-01
 
 - Import calendar-month consumption as separate Home Assistant external statistics.

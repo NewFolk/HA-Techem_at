@@ -9,7 +9,6 @@ This integration currently supports the Austrian Techem customer portal:
 ## Compatibility
 
 - Home Assistant `2026.3.0` or newer
-- Current integration version: `0.1.0`
 
 ## Technical overview
 
@@ -18,7 +17,7 @@ This integration currently supports the Austrian Techem customer portal:
   - `password`
   - `unit_id`
 - `DataUpdateCoordinator`-based polling
-- One sensor entity per active meter
+- Current readings and an optional calendar history worker
 - Reauth and reconfigure flows
 - Diagnostics support
 - Optional manual refresh service:
@@ -26,14 +25,14 @@ This integration currently supports the Austrian Techem customer portal:
 
 ## Entity model
 
-- One sensor is created for each active Techem meter
+- Each active meter has a live sensor. With Recorder enabled, supported meters also show their most recent verified month (without a state class).
 - Entity naming is designed to stay stable and include the meter device ID
-- The integration currently focuses on sensor readings and metadata
+- Calendar statistics use the `techem_at:` source, independent of the existing `techem` config-entry domain and entity IDs. Confirmed snapshots are replayed into the new source; old statistics are not deleted.
 
 ## Update model
 
 - Normal updates run automatically through the integration coordinator
-- Manual refresh is optional and intended for debugging or verification
+- `techem.refresh` refreshes live data. The admin action `techem.import_history` takes inclusive `from_month` and `to_month` (YYYY-MM-01, up to three closed months), returns coverage and only requests missing dates. Archive imports serialize with the daily job.
 
 ## Development
 

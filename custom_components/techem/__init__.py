@@ -9,8 +9,10 @@ import aiohttp
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.const import CONF_PASSWORD, CONF_USERNAME
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.service import async_register_admin_service
 
 from .api import DEFAULT_HEADERS, TechemClient
 from .const import (
@@ -26,6 +28,7 @@ from .data import TechemConfigEntry, TechemRuntimeData
 from .history import TechemHistory
 
 LOGGER = logging.getLogger(__name__)
+SERVICE_IMPORT_HISTORY = "import_history"
 
 
 async def async_setup(hass: HomeAssistant, _config: dict) -> bool:
@@ -59,13 +62,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: TechemConfigEntry) -> bo
         await client.async_close()
         raise
 
-    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
-
-    if not domain_data.get("services_registered"):
-        _async_setup_services(hass)
-        domain_data["services_registered"] = True
-
     if "recorder" in hass.config.components:
         history = TechemHistory(hass, entry)
         entry.runtime_data.history = history
@@ -73,6 +69,13 @@ async def async_setup_entry(hass: HomeAssistant, entry: TechemConfigEntry) -> bo
             hass, history.async_run(), f"techem-calendar-{entry.entry_id}"
         )
         entry.async_on_unload(task.cancel)
+
+    await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+    entry.async_on_unload(entry.add_update_listener(async_reload_entry))
+
+    if not domain_data.get("services_registered"):
+        _async_setup_services(hass)
+        domain_data["services_registered"] = True
 
     return True
 
@@ -90,6 +93,7 @@ async def async_unload_entry(hass: HomeAssistant, entry: TechemConfigEntry) -> b
     )
     if not remaining_loaded and hass.services.has_service(DOMAIN, SERVICE_REFRESH):
         hass.services.async_remove(DOMAIN, SERVICE_REFRESH)
+        hass.services.async_remove(DOMAIN, SERVICE_IMPORT_HISTORY)
         hass.data.setdefault(DOMAIN, {})["services_registered"] = False
 
     return unload_ok
@@ -149,4 +153,38 @@ def _async_setup_services(hass: HomeAssistant) -> None:
         SERVICE_REFRESH,
         async_handle_refresh,
         schema=schema,
+    )
+
+    async def async_handle_import(call: ServiceCall) -> dict:
+        entries = [
+            entry
+            for entry in hass.config_entries.async_entries(DOMAIN)
+            if entry.state is ConfigEntryState.LOADED
+            and (
+                not call.data.get(ATTR_ENTRY_ID)
+                or entry.entry_id == call.data[ATTR_ENTRY_ID]
+            )
+        ]
+        if len(entries) != 1 or not (history := entries[0].runtime_data.history):
+            raise ServiceValidationError("Select one loaded Techem entry with Recorder")
+        try:
+            return await history.async_import(
+                call.data["from_month"], call.data["to_month"]
+            )
+        except ValueError as err:
+            raise ServiceValidationError(str(err)) from err
+
+    async_register_admin_service(
+        hass,
+        DOMAIN,
+        SERVICE_IMPORT_HISTORY,
+        async_handle_import,
+        schema=vol.Schema(
+            {
+                vol.Optional(ATTR_ENTRY_ID): str,
+                vol.Required("from_month"): cv.date,
+                vol.Required("to_month"): cv.date,
+            }
+        ),
+        supports_response=SupportsResponse.OPTIONAL,
     )
