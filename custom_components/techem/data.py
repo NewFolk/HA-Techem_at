@@ -10,6 +10,7 @@ if TYPE_CHECKING:
 
     from .api import TechemClient
     from .coordinator import TechemDataUpdateCoordinator
+    from .history import TechemHistory
 
 type TechemConfigEntry = ConfigEntry[TechemRuntimeData]
 
@@ -20,3 +21,4 @@ class TechemRuntimeData:
 
     client: TechemClient
     coordinator: TechemDataUpdateCoordinator
+    history: TechemHistory | None = None

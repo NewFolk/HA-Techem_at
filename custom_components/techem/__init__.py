@@ -23,6 +23,7 @@ from .const import (
 )
 from .coordinator import TechemDataUpdateCoordinator
 from .data import TechemConfigEntry, TechemRuntimeData
+from .history import TechemHistory
 
 LOGGER = logging.getLogger(__name__)
 
@@ -64,6 +65,14 @@ async def async_setup_entry(hass: HomeAssistant, entry: TechemConfigEntry) -> bo
     if not domain_data.get("services_registered"):
         _async_setup_services(hass)
         domain_data["services_registered"] = True
+
+    if "recorder" in hass.config.components:
+        history = TechemHistory(hass, entry)
+        entry.runtime_data.history = history
+        task = entry.async_create_background_task(
+            hass, history.async_run(), f"techem-calendar-{entry.entry_id}"
+        )
+        entry.async_on_unload(task.cancel)
 
     return True
 
@@ -112,9 +121,7 @@ def _async_setup_services(hass: HomeAssistant) -> None:
         if entry_id:
             target_entry = hass.config_entries.async_get_entry(entry_id)
             if target_entry is None or target_entry.domain != DOMAIN:
-                raise ServiceValidationError(
-                    f"Unknown Techem config entry: {entry_id}"
-                )
+                raise ServiceValidationError(f"Unknown Techem config entry: {entry_id}")
             if target_entry.state is not ConfigEntryState.LOADED:
                 raise ServiceValidationError(
                     f"Techem config entry is not loaded: {entry_id}"

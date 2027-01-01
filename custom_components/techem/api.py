@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 import html as html_lib
 import re
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlencode, urljoin, urlsplit
 
 import aiohttp
 
@@ -165,36 +165,9 @@ class TechemClient:
             self._session.cookie_jar.clear()
 
             try:
-                home_html = await self._async_get_text(f"{PORTAL_BASE_URL}/")
-                p_auth = extract_portal_auth_token(home_html)
-                login_action = extract_login_action(home_html)
-                if not p_auth:
-                    raise TechemApiError("Unable to extract Techem p_auth token")
-
-                await self._async_login(p_auth, login_action)
-                await self._async_get_text(
-                    f"{PORTAL_BASE_URL}/{DEFAULT_PORTAL_LANGUAGE}/home"
-                )
-                devices_html = await self._async_get_text(
-                    f"{PORTAL_BASE_URL}/{DEFAULT_PORTAL_LANGUAGE}/devices"
-                )
-
-                csrf_token = extract_csrf_token(devices_html)
-                if not csrf_token:
-                    if looks_like_login_page(devices_html):
-                        raise TechemAuthError("Techem login failed")
-                    raise TechemApiError("Unable to extract Techem CSRF token")
-
+                headers = await self._async_portal_headers()
                 payload = await self._async_get_json(
-                    f"{PORTAL_BASE_URL}/o/rest/meter-device/list?unit_id={self._unit_id}",
-                    headers={
-                        "Accept": "application/json, text/plain, */*",
-                        "Referer": (
-                            f"{PORTAL_BASE_URL}/{DEFAULT_PORTAL_LANGUAGE}/devices"
-                        ),
-                        "User-Agent": DEFAULT_HEADERS["User-Agent"],
-                        "X-CSRF-TOKEN": csrf_token,
-                    },
+                    self._meter_list_url(), headers=headers
                 )
             except aiohttp.ClientResponseError as err:
                 if err.status in (401, 403):
@@ -212,6 +185,54 @@ class TechemClient:
             payload,
             fetched_at=datetime.now(UTC),
         )
+
+    def _meter_list_url(self, day: date | None = None) -> str:
+        params = {"unit_id": self._unit_id}
+        if day is not None:
+            params.update(date=day.isoformat(), include_smoke_detectors="false")
+        return f"{PORTAL_BASE_URL}/o/rest/meter-device/list?{urlencode(params)}"
+
+    async def _async_portal_headers(self) -> dict[str, str]:
+        home_html = await self._async_get_text(f"{PORTAL_BASE_URL}/")
+        p_auth = extract_portal_auth_token(home_html)
+        if not p_auth:
+            raise TechemApiError("Unable to extract Techem p_auth token")
+        await self._async_login(p_auth, extract_login_action(home_html))
+        portal = f"{PORTAL_BASE_URL}/{DEFAULT_PORTAL_LANGUAGE}"
+        await self._async_get_text(f"{portal}/home")
+        devices = f"{portal}/devices"
+        devices_html = await self._async_get_text(devices)
+        csrf_token = extract_csrf_token(devices_html)
+        if not csrf_token:
+            if looks_like_login_page(devices_html):
+                raise TechemAuthError("Techem login failed")
+            raise TechemApiError("Unable to extract Techem CSRF token")
+        return {
+            "Accept": "application/json, text/plain, */*",
+            "Referer": devices,
+            "User-Agent": DEFAULT_HEADERS["User-Agent"],
+            "X-CSRF-TOKEN": csrf_token,
+        }
+
+    async def async_fetch_dated(self, days: list[date]) -> dict[date, Any]:
+        """Get archived readings with one login and bounded per-date requests."""
+        async with self._lock:
+            self._session.cookie_jar.clear()
+            headers = await self._async_portal_headers()
+            results = {}
+            for day in days:
+                try:
+                    results[day] = await self._async_get_json(
+                        self._meter_list_url(day), headers=headers
+                    )
+                except aiohttp.ClientResponseError as err:
+                    if err.status in (401, 403, 429):
+                        if not results:
+                            raise
+                        break
+                except (TimeoutError, aiohttp.ClientError, ValueError):
+                    continue
+            return results
 
     async def _async_login(self, p_auth: str, login_action: str | None) -> None:
         """Authenticate against the Techem portal."""

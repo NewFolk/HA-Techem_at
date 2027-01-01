@@ -2,6 +2,14 @@
 
 All notable changes to this project should be documented in this file.
 
+## [0.2.0] - 2027-01-01
+
+- Import calendar-month consumption as separate Home Assistant external statistics.
+- Recover December heat consumption using verified December 31 annual closing
+  readings instead of subtracting across the January reset.
+- Backfill recent dates in bounded daily batches without changing live readings,
+  existing entities, or existing history. Incomplete months remain gaps.
+
 ## [0.1.1] - 2026-08-15
 
 ### Fixed

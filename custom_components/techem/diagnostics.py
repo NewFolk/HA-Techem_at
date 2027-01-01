@@ -25,9 +25,10 @@ async def async_get_config_entry_diagnostics(
         "config_entry": async_redact_data(config_entry.as_dict(), TO_REDACT),
         "snapshot": coordinator.data.as_dict(),
         "last_update_success": coordinator.last_update_success,
-        "last_update_success_time": (
-            coordinator.last_update_success_time.isoformat()
-            if coordinator.last_update_success_time
+        "snapshot_fetched_at": coordinator.data.fetched_at.isoformat(),
+        "calendar_history": (
+            config_entry.runtime_data.history.status
+            if config_entry.runtime_data.history
             else None
         ),
         "raw_meter_count": len(coordinator.data.raw_devices),

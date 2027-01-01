@@ -60,3 +60,18 @@ schedule.
   `https://kundenportal.techem.at`
 - `techem.refresh` is available as an optional manual refresh service
 - This is an independent community project and is not an official Techem product
+
+
+## Calendar-month consumption
+
+With Recorder enabled, Techem also imports one external statistic per supported
+meter (heat cost allocator in Einh or water meter in m³). Choose its
+`techem:monthly_…` statistic in a Statistics graph card, with **Month** as
+the period and **Change** as the statistic. No extra sensor is created.
+
+Calendar history is calculated from exact dated portal readings. Heat assumes a
+December 31 billing cutoff and requires the old cycle's annual reset reading for
+December; an absent or incompatible reading leaves a gap. Water uses consecutive
+month-start readings. Recent history backfills in bounded daily batches and is
+saved across restarts. Data may arrive after the end of the month. These series
+do not replace or alter any existing entity history.
